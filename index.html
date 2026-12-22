@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#10251d">
+<title>Secret Santa 2026</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1713;--panel:#14251e;--line:#2b493b;--gold:#e8c879;--muted:#b9c9bf;--green:#2d7652}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#1b3a2c 0,#0b1713 58%);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#f7f5ed;min-height:100vh;padding:24px 14px}
+main{max-width:720px;margin:auto}.hero{text-align:center;padding:16px 8px 24px}.tree{font-size:42px}.hero h1{margin:8px 0;color:var(--gold);font-size:clamp(28px,6vw,42px)}.hero p{color:var(--muted);margin:0}
+.card{background:#14251eeb;border:1px solid var(--line);border-radius:22px;padding:22px;margin:14px 0;box-shadow:0 16px 50px #0005}
+h2{font-size:20px;margin:0 0 14px}.hint{color:var(--muted);font-size:14px;line-height:1.7}
+.names{display:grid;grid-template-columns:1fr 1fr;gap:10px}.names input{width:100%;background:#0c1914;border:1px solid var(--line);border-radius:12px;padding:13px;color:white;font:inherit;min-width:0}
+button,.share{border:0;border-radius:12px;padding:13px 16px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.primary{background:var(--gold);color:#1b2118;width:100%;margin-top:16px}.secondary{background:#244332;color:white}.share{background:#176b45;color:white}.danger{background:#482d2d;color:#ffe0e0}
+.results{display:grid;gap:10px}.person{background:#0d1c15;border:1px solid var(--line);border-radius:14px;padding:13px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.person small{display:block;color:var(--muted);margin-top:4px}.person a{font-size:14px}
+.notice{border-right:3px solid var(--gold);padding:8px 12px;color:var(--muted);font-size:13px;line-height:1.8}
+.center{text-align:center}.recipient{font-size:clamp(28px,7vw,44px);color:var(--gold);margin:18px 0}.hidden{display:none!important}.error{color:#ffaaaa;margin-top:10px}
+footer{text-align:center;color:#8fa397;font-size:12px;padding:20px}
+@media(max-width:520px){.names{grid-template-columns:1fr}.card{padding:17px}}
+</style>
+</head>
+<body>
+<main>
+<header class="hero"><div class="tree">🎄 🎁 🎅</div><h1>Secret Santa 2026</h1><p>مفاجأة صغيرة… وفرحة كبيرة!</p></header>
+
+<section id="organizer" class="card">
+<h2>🎁 إعداد القرعة — 7 أشخاص</h2>
+<p class="hint">اكتب الأسماء السبعة، ثم اضغط إنشاء القرعة. سيظهر رابط خاص لكل شخص يمكنك إرساله له على واتساب.</p>
+<div class="names" id="names"></div>
+<div id="error" class="error" role="alert"></div>
+<button class="primary" id="draw">🎄 إنشاء القرعة والروابط</button>
+<div class="notice" style="margin-top:16px">مهم: ارفع هذا الملف على استضافة HTTPS أولاً. الروابط تعمل من نفس عنوان الصفحة بعد رفعها. لا ترسل رابط الصفحة العام بدلاً من الرابط الشخصي.</div>
+</section>
+
+<section id="results" class="card hidden">
+<h2>✅ روابط الدعوات الشخصية</h2>
+<p class="hint">اضغط إرسال واتساب بجانب كل اسم. كل رابط يكشف نتيجة صاحبه فقط.</p>
+<div id="links" class="results"></div>
+<button class="secondary" id="copyall" style="width:100%;margin-top:14px">نسخ كل الروابط</button>
+<button class="danger" id="reset" style="width:100%;margin-top:10px">مسح القرعة والبدء من جديد</button>
+</section>
+
+<section id="reveal" class="card hidden center">
+<div style="font-size:42px">🎅🎁</div>
+<h2>أهلاً <span id="who"></span>!</h2>
+<p class="hint">الشخص الذي ستُهديه هذا العام هو:</p>
+<div class="recipient" id="to"></div>
+<p class="hint">خليها مفاجأة… متقولش لحد! 🤫</p>
+</section>
+<footer>Secret Santa · احتفظ برابطك الشخصي في سرية</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const namesBox=$('names');
+for(let i=1;i<=7;i++){const input=document.createElement('input');input.placeholder=`اسم الشخص ${i}`;input.autocomplete='off';input.maxLength=60;input.setAttribute('aria-label',`اسم الشخص ${i}`);namesBox.append(input);}
+function b64u(bytes){let s='';for(const b of bytes)s+=String.fromCharCode(b);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function unb64u(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0));}
+async function makeToken(person,recipient){
+ const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt']);
+ const raw=await crypto.subtle.exportKey('raw',key);
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const data=new TextEncoder().encode(JSON.stringify({person,recipient}));
+ const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,data);
+ return {payload:b64u(new Uint8Array([...iv,...new Uint8Array(cipher)])),secret:b64u(new Uint8Array(raw))};
+}
+function shuffleNoSelf(n){
+ let a=Array.from({length:n},(_,i)=>i);
+ for(let tries=0;tries<10000;tries++){
+  for(let i=n-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}
+  if(a.every((v,i)=>v!==i))return a;
+ }
+ throw new Error('تعذر إنشاء القرعة. حاول مرة أخرى.');
+}
+$('draw').addEventListener('click',async()=>{
+ const names=[...namesBox.querySelectorAll('input')].map(x=>x.value.trim());
+ $('error').textContent='';
+ if(names.some(x=>!x)){ $('error').textContent='من فضلك اكتب الأسماء السبعة كلها.';return;}
+ if(new Set(names.map(x=>x.toLocaleLowerCase())).size!==7){$('error').textContent='لازم كل اسم يكون مختلفاً.';return;}
+ if(!crypto.subtle){$('error').textContent='المتصفح يحتاج HTTPS لتأمين الروابط. ارفع الصفحة على استضافة HTTPS.';return;}
+ const draw=shuffleNoSelf(7), list=[];
+ const base=location.href.split('#')[0].split('?')[0];
+ $('draw').disabled=true;$('draw').textContent='جاري تجهيز الروابط…';
+ try{
+  for(let i=0;i<7;i++){
+   const token=await makeToken(names[i],names[draw[i]]);
+   const url=`${base}?gift=${token.payload}#${token.secret}`;
+   list.push({name:names[i],url});
+  }
+  const host=$('links');host.replaceChildren();
+  list.forEach(item=>{
+   const row=document.createElement('div');row.className='person';
+   const info=document.createElement('div');info.innerHTML=`<strong></strong><small>رابط دعوة شخصي</small>`;info.querySelector('strong').textContent=item.name;
+   const a=document.createElement('a');a.className='share';a.href='https://wa.me/?text='+encodeURIComponent(`🎄 دعوة Secret Santa 2026\nافتح الرابط الخاص بك لمعرفة الشخص الذي ستهديه:\n${item.url}`);a.target='_blank';a.rel='noopener';a.textContent='إرسال واتساب';
+   const c=document.createElement('button');c.className='secondary';c.textContent='نسخ الرابط';c.addEventListener('click',async()=>{await navigator.clipboard.writeText(item.url);c.textContent='تم النسخ ✓';});
+   row.append(info,a,c);host.append(row);
+  });
+  $('results').classList.remove('hidden');$('results').scrollIntoView({behavior:'smooth'});
+  $('copyall').onclick=async()=>{await navigator.clipboard.writeText(list.map(x=>`${x.name}: ${x.url}`).join('\n'));$('copyall').textContent='تم نسخ كل الروابط ✓';};
+ }catch(e){$('error').textContent='حصلت مشكلة أثناء إنشاء الروابط. حاول مرة أخرى.';}
+ finally{$('draw').disabled=false;$('draw').textContent='🎄 إنشاء القرعة والروابط';}
+});
+$('reset').addEventListener('click',()=>{$('results').classList.add('hidden');$('links').replaceChildren();});
+(async()=>{
+ const params=new URLSearchParams(location.search),payload=params.get('gift'),secret=location.hash.slice(1);
+ if(!payload)return;
+ $('organizer').classList.add('hidden');
+ try{
+  if(!secret)throw new Error();
+  const bytes=unb64u(payload),iv=bytes.slice(0,12),cipher=bytes.slice(12);
+  const key=await crypto.subtle.importKey('raw',unb64u(secret),{name:'AES-GCM'},false,['decrypt']);
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,cipher);
+  const result=JSON.parse(new TextDecoder().decode(plain));
+  $('who').textContent=result.person;$('to').textContent=result.recipient;
+  $('reveal').classList.remove('hidden');
+ }catch(e){
+  $('reveal').classList.remove('hidden');$('reveal').innerHTML='<h2>الرابط غير صالح أو غير مكتمل</h2><p class="hint">اطلب من المنظم إرسال رابط الدعوة الشخصي مرة أخرى.</p>';
+ }
+})();
+</script>
+</body>
+</html>
